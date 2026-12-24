@@ -1,4 +1,7 @@
-import 'package:flutter/material.dart';
+import '../widgets/notebook_drawer.dart';
+import 'dart:typed_data';
+import 'package:image_picker/image_picker.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../data/notebook_data.dart';
 import '../models/course.dart';
@@ -24,7 +27,8 @@ class _EntryFormScreenState extends State<EntryFormScreen> {
   final form = GlobalKey<FormState>();
   final title = TextEditingController();
   final content = TextEditingController();
-  final date = TextEditingController();
+  DateTime? selectedDate;
+  DateTime get eventDate => selectedDate ?? DateUtils.dateOnly(DateTime.now());
   String type = entryTypes[0];
   bool isBookmarked = false;
   bool hasImage = false;
@@ -33,11 +37,10 @@ class _EntryFormScreenState extends State<EntryFormScreen> {
   void initState() {
     super.initState();
     final entry = widget.entry;
+    selectedDate = entry?.eventDate;
     if (entry != null) {
       title.text = entry.title;
       content.text = entry.content;
-      if (entry.eventDate != null)
-        date.text = formatDate(entry.eventDate!);
       type = entry.type;
       isBookmarked = entry.isBookmarked;
       hasImage = entry.attachmentPath != null;
@@ -48,56 +51,66 @@ class _EntryFormScreenState extends State<EntryFormScreen> {
   void dispose() {
     title.dispose();
     content.dispose();
-    date.dispose();
     super.dispose();
   }
 
-  String? validateDate(String? value) {
-    final text = value == null ? '' : value.trim();
-    if (text.isEmpty) {
-      if (type == 'Important date') return 'Enter the important date';
-      return null;
-    }
-    final parsedDate = DateTime.tryParse(text);
-    if (parsedDate == null || formatDate(parsedDate) != text)
-      return 'Enter a valid date as YYYY-MM-DD';
-    return null;
+  Future<void> chooseDate() async {
+    final initial = eventDate;
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime(initial.year < 1900 ? initial.year : 1900),
+      lastDate: DateTime(initial.year > 2100 ? initial.year : 2100, 12, 31),
+      helpText: 'Choose entry date',
+    );
+    if (mounted && picked != null) setState(() => selectedDate = picked);
   }
 
-  void saveEntry() {
+  Uint8List? bytes;
+  Future<void> pick() async {
+    await runRequest(context, () async {
+      final file = await ImagePicker().pickImage(source: ImageSource.gallery);
+      if (file == null) return;
+      if (await file.length() > 5242880)
+        throw const FormatException('Choose an image up to 5 MB.');
+      final b = await file.readAsBytes();
+      if (b.length < 12 ||
+          !(b[0] == 255 && b[1] == 216 ||
+              b[0] == 137 && b[1] == 80 ||
+              String.fromCharCodes(b.sublist(8, 12)) == 'WEBP'))
+        throw const FormatException('Choose a JPEG, PNG or WebP image.');
+      if (mounted)
+        setState(() {
+          bytes = b;
+          hasImage = true;
+        });
+    });
+  }
+
+  Future<void> saveEntry() async {
     if (!form.currentState!.validate()) return;
-    final dateText = date.text.trim();
-    final eventDate = dateText.isEmpty ? null : DateTime.parse(dateText);
-    final entry = widget.entry;
-    if (entry == null) {
-      widget.data.addEntry(
-        NotebookEntry(
-          id: widget.data.nextEntryId,
-          courseId: widget.course.id,
-          title: title.text.trim(),
-          content: content.text.trim(),
-          type: type,
-          createdAt: DateTime.now(),
-          eventDate: eventDate,
-          isBookmarked: isBookmarked,
-          attachmentPath: hasImage ? 'assets/sample_note.png' : null,
-        ),
-      );
-    } else {
-      entry.title = title.text.trim();
-      entry.content = content.text.trim();
-      entry.type = type;
-      entry.eventDate = eventDate;
-      entry.isBookmarked = isBookmarked;
-      entry.attachmentPath = hasImage ? 'assets/sample_note.png' : null;
-    }
-    Navigator.pop(context, true);
+    final saved = await runRequest(
+        context,
+        () => widget.data.saveEntry(
+            old: widget.entry,
+            courseId: widget.course.id,
+            title: title.text.trim(),
+            content: content.text.trim(),
+            type: type,
+            eventDate: eventDate,
+            bookmarked: isBookmarked,
+            keepImage: hasImage,
+            bytes: bytes));
+    if (mounted && saved) Navigator.pop(context, true);
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      drawer: NotebookDrawer(widget.data),
       appBar: AppBar(
+        leadingWidth: 96,
+        leading: const Row(children: [BackButton(), DrawerButton()]),
         title: Text(widget.entry == null ? 'Add entry' : 'Edit entry'),
       ),
       body: Form(
@@ -133,17 +146,36 @@ class _EntryFormScreenState extends State<EntryFormScreen> {
                   children: [
                     Checkbox(
                       value: type == option,
-                      onChanged: (value) => setState(() => type = option),
+                      onChanged: (_) => setState(() {
+                        type = option;
+                      }),
                     ),
                     Expanded(child: Text(option)),
                   ],
                 ),
-              NotebookField(
-                controller: date,
-                label: type == 'Important date'
-                    ? 'Event date (YYYY-MM-DD)'
-                    : 'Event date (optional, YYYY-MM-DD)',
-                validator: validateDate,
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: InkWell(
+                  onTap: chooseDate,
+                  borderRadius: BorderRadius.circular(14),
+                  child: InputDecorator(
+                    decoration: InputDecoration(
+                      labelText: 'Entry date',
+                      prefixIcon: const Icon(Icons.calendar_month_outlined),
+                      suffixIcon:
+                          !DateUtils.isSameDay(eventDate, DateTime.now())
+                              ? IconButton(
+                                  tooltip: 'Reset to today',
+                                  onPressed: () =>
+                                      setState(() => selectedDate = null),
+                                  icon: const Icon(Icons.today),
+                                )
+                              : null,
+                    ),
+                    child: Text(MaterialLocalizations.of(context)
+                        .formatMediumDate(eventDate)),
+                  ),
+                ),
               ),
               Row(
                 children: [
@@ -155,17 +187,24 @@ class _EntryFormScreenState extends State<EntryFormScreen> {
                   const Expanded(child: Text('Bookmark this entry')),
                 ],
               ),
-              Row(
-                children: [
-                  Checkbox(
-                    value: hasImage,
-                    onChanged: (value) =>
-                        setState(() => hasImage = value ?? false),
-                  ),
-                  const Expanded(child: Text('Attach sample note image')),
-                ],
-              ),
-              if (hasImage) Image.asset('assets/sample_note.png', height: 160),
+              OutlinedButton(
+                  onPressed: pick,
+                  child: Text(hasImage ? 'Replace image' : 'Attach image')),
+              if (hasImage) ...[
+                if (bytes != null)
+                  Image.memory(bytes!,
+                      height: 160,
+                      errorBuilder: (_, a, b) =>
+                          const Text('Cannot preview image'))
+                else
+                  Attachment(widget.data, widget.entry!.attachmentPath!),
+                TextButton(
+                    onPressed: () => setState(() {
+                          hasImage = false;
+                          bytes = null;
+                        }),
+                    child: const Text('Remove image'))
+              ],
               ElevatedButton(
                 onPressed: saveEntry,
                 child: const Text('Save entry'),

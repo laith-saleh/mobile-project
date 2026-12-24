@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import '../widgets/notebook_drawer.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../data/notebook_data.dart';
 import '../models/course.dart';
@@ -52,6 +53,11 @@ class _EntriesScreenState extends State<EntriesScreen> {
     return result;
   }
 
+  Future<void> toggle(NotebookEntry entry) async {
+    if (await runRequest(context, () => widget.data.toggle(entry)) && mounted)
+      setState(() {});
+  }
+
   Future<void> openEntry(NotebookEntry entry) async {
     await Navigator.push(
       context,
@@ -93,6 +99,7 @@ class _EntriesScreenState extends State<EntriesScreen> {
       context,
       MaterialPageRoute<bool>(
         builder: (context) => DeleteScreen(
+          data: widget.data,
           title: 'Delete course',
           message: 'Delete "${widget.course!.name}" and all its entries?',
         ),
@@ -100,7 +107,9 @@ class _EntriesScreenState extends State<EntriesScreen> {
     );
     if (!mounted) return;
     if (confirmed == true) {
-      widget.data.deleteCourse(widget.course!.id);
+      if (!await runRequest(
+              context, () => widget.data.deleteCourse(widget.course!.id)) ||
+          !mounted) return;
       Navigator.pop(context);
     }
   }
@@ -108,7 +117,8 @@ class _EntriesScreenState extends State<EntriesScreen> {
   Future<void> changeType() async {
     final selected = await Navigator.push<String>(
       context,
-      MaterialPageRoute<String>(builder: (context) => const EntryTypeScreen()),
+      MaterialPageRoute<String>(
+          builder: (context) => EntryTypeScreen(widget.data)),
     );
     if (!mounted) return;
     if (selected != null) setState(() => typeFilter = selected);
@@ -124,7 +134,11 @@ class _EntriesScreenState extends State<EntriesScreen> {
             ? 'Important Dates'
             : 'Bookmarks';
     return Scaffold(
+      drawer: NotebookDrawer(widget.data,
+          datesOnly: course == null ? widget.datesOnly : null),
       appBar: AppBar(
+        leadingWidth: 96,
+        leading: const Row(children: [BackButton(), DrawerButton()]),
         title: Text(title),
         actions: [
           if (course != null)
@@ -147,7 +161,7 @@ class _EntriesScreenState extends State<EntriesScreen> {
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(12),
-              color: courseColors[course.colorIndex].shade50,
+              color: courseColors[course.colorIndex].withValues(alpha: .14),
               child: Text(
                 '${course.code} | ${course.instructor}${course.description.isEmpty ? '' : '\n${course.description}'}',
                 maxLines: 3,
@@ -161,7 +175,6 @@ class _EntriesScreenState extends State<EntriesScreen> {
               decoration: const InputDecoration(
                 labelText: 'Search title or content',
                 prefixIcon: Icon(Icons.search),
-                border: OutlineInputBorder(),
               ),
             ),
           ),
@@ -182,7 +195,7 @@ class _EntriesScreenState extends State<EntriesScreen> {
                         : 'Show bookmarks only',
                     icon: Icon(
                       onlyBookmarks ? Icons.bookmark : Icons.bookmark_border,
-                      color: Colors.indigo,
+                      color: Theme.of(context).colorScheme.primary,
                     ),
                     onPressed: () =>
                         setState(() => onlyBookmarks = !onlyBookmarks),
@@ -213,9 +226,7 @@ class _EntriesScreenState extends State<EntriesScreen> {
                         courseName: owner.name,
                         color: courseColors[owner.colorIndex],
                         onOpen: () => openEntry(entry),
-                        onBookmark: () => setState(
-                          () => entry.isBookmarked = !entry.isBookmarked,
-                        ),
+                        onBookmark: () => toggle(entry),
                       );
                     },
                   ),
@@ -234,7 +245,8 @@ class _EntriesScreenState extends State<EntriesScreen> {
 }
 
 class EntryTypeScreen extends StatelessWidget {
-  const EntryTypeScreen({super.key});
+  final NotebookData data;
+  const EntryTypeScreen(this.data, {super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -247,7 +259,11 @@ class EntryTypeScreen extends StatelessWidget {
       'General note',
     ];
     return Scaffold(
-      appBar: AppBar(title: const Text('Filter by type')),
+      drawer: NotebookDrawer(data),
+      appBar: AppBar(
+          leadingWidth: 96,
+          leading: const Row(children: [BackButton(), DrawerButton()]),
+          title: const Text('Filter by type')),
       body: ListView.builder(
         itemCount: types.length,
         itemBuilder: (context, index) => ListTile(

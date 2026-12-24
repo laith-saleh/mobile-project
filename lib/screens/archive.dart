@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import '../widgets/notebook_drawer.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../data/notebook_data.dart';
 import '../models/notebook_entry.dart';
@@ -19,6 +20,11 @@ class EntryDetailsScreen extends StatefulWidget {
 }
 
 class _EntryDetailsScreenState extends State<EntryDetailsScreen> {
+  Future<void> toggle(NotebookEntry entry) async {
+    if (await runRequest(context, () => widget.data.toggle(entry)) && mounted)
+      setState(() {});
+  }
+
   Future<void> editEntry() async {
     await Navigator.push(
       context,
@@ -39,6 +45,7 @@ class _EntryDetailsScreenState extends State<EntryDetailsScreen> {
       context,
       MaterialPageRoute<bool>(
         builder: (context) => DeleteScreen(
+          data: widget.data,
           title: 'Delete entry',
           message: 'Delete "${widget.entry.title}"?',
         ),
@@ -46,7 +53,9 @@ class _EntryDetailsScreenState extends State<EntryDetailsScreen> {
     );
     if (!mounted) return;
     if (confirmed == true) {
-      widget.data.deleteEntry(widget.entry.id);
+      if (!await runRequest(
+              context, () => widget.data.deleteEntry(widget.entry.id)) ||
+          !mounted) return;
       Navigator.pop(context);
     }
   }
@@ -56,7 +65,10 @@ class _EntryDetailsScreenState extends State<EntryDetailsScreen> {
     final entry = widget.entry;
     final course = widget.data.courseById(entry.courseId);
     return Scaffold(
+      drawer: NotebookDrawer(widget.data),
       appBar: AppBar(
+        leadingWidth: 96,
+        leading: const Row(children: [BackButton(), DrawerButton()]),
         title: const Text('Entry Details'),
         actions: [
           IconButton(
@@ -77,7 +89,7 @@ class _EntryDetailsScreenState extends State<EntryDetailsScreen> {
           Text(
             course.name,
             style: TextStyle(
-              color: courseColors[course.colorIndex],
+              color: accent(context, courseColors[course.colorIndex]),
               fontSize: 17,
             ),
           ),
@@ -103,8 +115,7 @@ class _EntryDetailsScreenState extends State<EntryDetailsScreen> {
                   entry.isBookmarked ? Icons.bookmark : Icons.bookmark_border,
                   color: courseColors[course.colorIndex],
                 ),
-                onPressed: () =>
-                    setState(() => entry.isBookmarked = !entry.isBookmarked),
+                onPressed: () => toggle(entry),
               ),
               Text(entry.isBookmarked ? 'Bookmarked' : 'Add to bookmarks'),
             ],
@@ -116,7 +127,8 @@ class _EntryDetailsScreenState extends State<EntryDetailsScreen> {
               style: const TextStyle(fontSize: 17, height: 1.5),
             ),
           ),
-          if (entry.attachmentPath != null) Image.asset(entry.attachmentPath!),
+          if (entry.attachmentPath != null)
+            Attachment(widget.data, entry.attachmentPath!),
         ],
       ),
     );

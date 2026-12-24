@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import '../widgets/notebook_drawer.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../data/notebook_data.dart';
 import '../models/course.dart';
@@ -43,34 +44,27 @@ class _CourseFormScreenState extends State<CourseFormScreen> {
     super.dispose();
   }
 
-  void saveCourse() {
+  Future<void> saveCourse() async {
     if (!form.currentState!.validate()) return;
-    final course = widget.course;
-    if (course == null) {
-      widget.data.addCourse(
-        Course(
-          id: widget.data.nextCourseId,
-          name: name.text.trim(),
-          code: code.text.trim(),
-          instructor: instructor.text.trim(),
-          description: description.text.trim(),
-          colorIndex: colorIndex,
-        ),
-      );
-    } else {
-      course.name = name.text.trim();
-      course.code = code.text.trim();
-      course.instructor = instructor.text.trim();
-      course.description = description.text.trim();
-      course.colorIndex = colorIndex;
-    }
-    Navigator.pop(context, true);
+    final saved = await runRequest(
+        context,
+        () => widget.data.saveCourse(
+            widget.course,
+            name.text.trim(),
+            code.text.trim(),
+            instructor.text.trim(),
+            description.text.trim(),
+            colorIndex));
+    if (mounted && saved) Navigator.pop(context, true);
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      drawer: NotebookDrawer(widget.data),
       appBar: AppBar(
+        leadingWidth: 96,
+        leading: const Row(children: [BackButton(), DrawerButton()]),
         title: Text(widget.course == null ? 'Add course' : 'Edit course'),
       ),
       body: Form(
